@@ -1,0 +1,91 @@
+name: ${PROJECT_NAME:-nginx-infra}
+
+services:
+  docker-socket-proxy:
+    image: lscr.io/linuxserver/socket-proxy:3.4.9-r0-ls109
+    container_name: ${DOCKER_SOCKET_PROXY_CONTAINER:-nginx-socket-proxy}
+    restart: always
+    read_only: true
+    tmpfs:
+      - /run
+    environment:
+      CONTAINERS: "1"
+      EVENTS: "1"
+      PING: "1"
+      VERSION: "1"
+      POST: "0"
+      ALLOW_RESTARTS: "1"
+      ALLOW_ARCHIVE: "0"
+      ALLOW_EXPORT: "0"
+      ALLOW_LOGS: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-socket-net
+
+  nginx-proxy:
+    image: nginx:1.31.9-alpine
+    container_name: ${NGINX_PROXY_CONTAINER:-nginx-proxy}
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ./nginx/vhost.d:/etc/nginx/vhost.d:ro
+      - ./nginx/html:/usr/share/nginx/html:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    labels:
+      com.github.nginx-proxy.nginx: "true"
+    networks:
+      - proxy
+
+  nginx-proxy-gen:
+    image: nginxproxy/nginx-proxy:1.11-dockergen
+    container_name: ${NGINX_PROXY_GEN_CONTAINER:-nginx-proxy-gen}
+    restart: always
+    depends_on:
+      - docker-socket-proxy
+      - nginx-proxy
+    environment:
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      NGINX_CONTAINER_LABEL: com.github.nginx-proxy.nginx
+    volumes:
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ./nginx/vhost.d:/etc/nginx/vhost.d:ro
+      - ./nginx/html:/usr/share/nginx/html:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d
+    labels:
+      com.github.nginx-proxy.docker-gen: "true"
+    networks:
+      - proxy
+      - docker-socket-net
+
+  nginx-proxy-acme:
+    image: nginxproxy/acme-companion:2.8.2
+    container_name: ${NGINX_ACME_CONTAINER:-nginx-proxy-acme}
+    restart: always
+    depends_on:
+      - docker-socket-proxy
+      - nginx-proxy-gen
+    environment:
+      DEFAULT_EMAIL: ${EMAIL}
+      NGINX_PROXY_CONTAINER: ${NGINX_PROXY_CONTAINER:-nginx-proxy}
+      NGINX_DOCKER_GEN_CONTAINER: ${NGINX_PROXY_GEN_CONTAINER:-nginx-proxy-gen}
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+    volumes:
+      - ./nginx/certs:/etc/nginx/certs
+      - ./nginx/vhost.d:/etc/nginx/vhost.d
+      - ./nginx/html:/usr/share/nginx/html
+      - ./nginx/conf.d:/etc/nginx/conf.d
+      - ./nginx/acme:/etc/acme.sh
+    networks:
+      - proxy
+      - docker-socket-net
+
+networks:
+  proxy:
+    external: true
+    name: ${NETWORK_NAME:-nginx-proxy-net}
+  docker-socket-net:
+    internal: true

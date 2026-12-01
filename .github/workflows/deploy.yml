@@ -1,0 +1,153 @@
+name: Deploy Nginx infrastructure
+
+on:
+  workflow_call:
+    inputs:
+      host:
+        description: SSH host or IP of the target server
+        required: true
+        type: string
+      username:
+        description: SSH user on the target server
+        required: true
+        type: string
+      email:
+        description: Email used by Let's Encrypt
+        required: true
+        type: string
+      version:
+        description: Infrastructure release tag or commit SHA; use latest for the main branch
+        required: false
+        default: latest
+        type: string
+      install_path:
+        description: Directory where this infrastructure is installed
+        required: false
+        default: nginx-infra
+        type: string
+      network_name:
+        description: External Docker network joined by application containers
+        required: false
+        default: nginx-proxy-net
+        type: string
+      proxy_container_name:
+        description: Docker container name used by the proxy
+        required: false
+        default: nginx-proxy
+        type: string
+      acme_container_name:
+        description: Docker container name used by the ACME companion
+        required: false
+        default: nginx-proxy-acme
+        type: string
+      docker_gen_container_name:
+        description: Docker container name used by the configuration generator
+        required: false
+        default: nginx-proxy-gen
+        type: string
+      socket_proxy_container_name:
+        description: Docker container name used by the restricted Docker API proxy
+        required: false
+        default: nginx-socket-proxy
+        type: string
+    secrets:
+      ssh_private_key:
+        description: Private SSH key with access to the target server
+        required: true
+      ssh_host_fingerprint:
+        description: SHA256 fingerprint of the SSH server host key
+        required: true
+      repository_token:
+        description: Optional token with read access when this repository is private
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Install or update proxy on ${{ inputs.host }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve infrastructure version and validate inputs
+        id: version
+        shell: bash
+        env:
+          INFRA_VERSION: ${{ inputs.version }}
+          INSTALL_PATH: ${{ inputs.install_path }}
+          NETWORK_NAME: ${{ inputs.network_name }}
+          PROXY_CONTAINER_NAME: ${{ inputs.proxy_container_name }}
+          ACME_CONTAINER_NAME: ${{ inputs.acme_container_name }}
+          DOCKER_GEN_CONTAINER_NAME: ${{ inputs.docker_gen_container_name }}
+          SOCKET_PROXY_CONTAINER_NAME: ${{ inputs.socket_proxy_container_name }}
+          EMAIL: ${{ inputs.email }}
+          SSH_HOST_FINGERPRINT: ${{ inputs.ssh_host_fingerprint }}
+        run: |
+          if [[ "$INFRA_VERSION" == "latest" ]]; then
+            resolved_ref="main"
+          elif [[ "$INFRA_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ || "$INFRA_VERSION" =~ ^[a-f0-9]{40}$ ]]; then
+            resolved_ref="$INFRA_VERSION"
+          else
+            echo "version must be 'latest', a semantic version tag (for example v1.2.3), or a 40-character commit SHA." >&2
+            exit 1
+          fi
+
+          [[ "$INSTALL_PATH" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$ ]] || { echo "install_path must be a relative path made of safe directory names." >&2; exit 1; }
+          [[ "$NETWORK_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo "Invalid network_name" >&2; exit 1; }
+          [[ "$PROXY_CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo "Invalid proxy_container_name" >&2; exit 1; }
+          [[ "$ACME_CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo "Invalid acme_container_name" >&2; exit 1; }
+          [[ "$DOCKER_GEN_CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo "Invalid docker_gen_container_name" >&2; exit 1; }
+          [[ "$SOCKET_PROXY_CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo "Invalid socket_proxy_container_name" >&2; exit 1; }
+          [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "Invalid email" >&2; exit 1; }
+          [[ "$SSH_HOST_FINGERPRINT" =~ ^SHA256:[A-Za-z0-9+/]{43}$ ]] || { echo "ssh_host_fingerprint must be an OpenSSH SHA256 fingerprint." >&2; exit 1; }
+          echo "ref=$resolved_ref" >> "$GITHUB_OUTPUT"
+
+      - name: Check out infrastructure repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: steven-mendoza-z/nginx-server
+          ref: ${{ steps.version.outputs.ref }}
+          token: ${{ secrets.repository_token || github.token }}
+
+      - name: Create runtime environment
+        shell: bash
+        env:
+          EMAIL: ${{ inputs.email }}
+          INSTALL_PATH: ${{ inputs.install_path }}
+          NETWORK_NAME: ${{ inputs.network_name }}
+          PROXY_CONTAINER_NAME: ${{ inputs.proxy_container_name }}
+          ACME_CONTAINER_NAME: ${{ inputs.acme_container_name }}
+          DOCKER_GEN_CONTAINER_NAME: ${{ inputs.docker_gen_container_name }}
+          SOCKET_PROXY_CONTAINER_NAME: ${{ inputs.socket_proxy_container_name }}
+        run: |
+          {
+            printf 'EMAIL=%s\n' "$EMAIL"
+            printf 'PROJECT_NAME=%s\n' "$(basename "$INSTALL_PATH")"
+            printf 'NETWORK_NAME=%s\n' "$NETWORK_NAME"
+            printf 'NGINX_PROXY_CONTAINER=%s\n' "$PROXY_CONTAINER_NAME"
+            printf 'NGINX_ACME_CONTAINER=%s\n' "$ACME_CONTAINER_NAME"
+            printf 'NGINX_PROXY_GEN_CONTAINER=%s\n' "$DOCKER_GEN_CONTAINER_NAME"
+            printf 'DOCKER_SOCKET_PROXY_CONTAINER=%s\n' "$SOCKET_PROXY_CONTAINER_NAME"
+          } > .env
+
+      - name: Copy infrastructure to server
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
+        with:
+          host: ${{ inputs.host }}
+          username: ${{ inputs.username }}
+          key: ${{ secrets.ssh_private_key }}
+          fingerprint: ${{ inputs.ssh_host_fingerprint }}
+          source: "docker-compose.infra.yml,.env,.github/scripts/deploy-infra.sh"
+          target: "~/${{ inputs.install_path }}"
+
+      - name: Prepare server and start Nginx
+        uses: appleboy/ssh-action@823bd89e131d8d508129f9443cad5855e9ba96f0 # v1.2.4
+        with:
+          host: ${{ inputs.host }}
+          username: ${{ inputs.username }}
+          key: ${{ secrets.ssh_private_key }}
+          fingerprint: ${{ inputs.ssh_host_fingerprint }}
+          script: |
+            cd "${{ inputs.install_path }}"
+            chmod 700 .github/scripts/deploy-infra.sh
+            bash .github/scripts/deploy-infra.sh
