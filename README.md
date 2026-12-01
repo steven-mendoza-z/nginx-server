@@ -30,6 +30,7 @@ jobs:
     with:
       host: ${{ vars.HOST }}
       username: ${{ vars.HOST_USER }}
+      port: ${{ vars.HOST_PORT }}
       email: ${{ vars.EMAIL }}
       version: latest
       install_path: nginx-infra
@@ -39,9 +40,9 @@ jobs:
       # acme_container_name: nginx-proxy-acme
       # docker_gen_container_name: nginx-proxy-gen
       # socket_proxy_container_name: nginx-socket-proxy
-      ssh_host_fingerprint: ${{ vars.SSH_HOST_FINGERPRINT }}
     secrets:
       ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+      ssh_host_fingerprint: ${{ vars.SSH_HOST_FINGERPRINT }}
       # Required only if this repository is private and the caller's GITHUB_TOKEN
       # cannot read it:
       # repository_token: ${{ secrets.INFRA_REPO_READ_TOKEN }}
@@ -51,7 +52,7 @@ jobs:
     # Run the application's existing deploy steps here.
 ```
 
-Configure `HOST`, `HOST_USER`, `EMAIL`, `SSH_PRIVATE_KEY`, and `SSH_HOST_FINGERPRINT` in the calling GitHub Environment. `SSH_HOST_FINGERPRINT` is the server's SSH host-key fingerprint (not the deploy user's key); obtain it from a trusted server console with `ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` and store the `SHA256:...` field. SCP and SSH verify it before connecting. Set a different environment on the caller's deployment job for each target, each with its own values. The reusable workflow uses the values passed by the caller and does not select GitHub Environments itself.
+Configure `HOST`, `HOST_USER`, `HOST_PORT` (use `22` if unset), `EMAIL`, and `SSH_HOST_FINGERPRINT` as repository or organization variables in the calling repository. Configure `SSH_PRIVATE_KEY` as a repository or organization secret. A job that calls a reusable workflow cannot select a GitHub Environment. `SSH_HOST_FINGERPRINT` is the server's SSH host-key fingerprint (not the deploy user's key); obtain it from a trusted server console with `ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` and store the `SHA256:...` field. SCP and SSH verify it before connecting. Set a different environment on the caller's deployment job for each target, each with its own values. The reusable workflow uses the values passed by the caller and does not select GitHub Environments itself.
 
 The `version` input accepts `latest` (the current `main` branch), a published semantic version tag such as `v1.2.3`, or a full 40-character commit SHA. For a release deployment, pin both the reusable workflow reference and `version` to the same release. For the newest code, use `@main` and `version: latest`.
 

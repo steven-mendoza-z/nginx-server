@@ -11,6 +11,11 @@ on:
         description: SSH user on the target server
         required: true
         type: string
+      port:
+        description: SSH port on the target server
+        required: false
+        default: 22
+        type: number
       email:
         description: Email used by Let's Encrypt
         required: true
@@ -81,7 +86,7 @@ jobs:
           DOCKER_GEN_CONTAINER_NAME: ${{ inputs.docker_gen_container_name }}
           SOCKET_PROXY_CONTAINER_NAME: ${{ inputs.socket_proxy_container_name }}
           EMAIL: ${{ inputs.email }}
-          SSH_HOST_FINGERPRINT: ${{ inputs.ssh_host_fingerprint }}
+          SSH_HOST_FINGERPRINT: ${{ secrets.ssh_host_fingerprint }}
         run: |
           if [[ "$INFRA_VERSION" == "latest" ]]; then
             resolved_ref="main"
@@ -135,8 +140,9 @@ jobs:
         with:
           host: ${{ inputs.host }}
           username: ${{ inputs.username }}
+          port: ${{ inputs.port }}
           key: ${{ secrets.ssh_private_key }}
-          fingerprint: ${{ inputs.ssh_host_fingerprint }}
+          fingerprint: ${{ secrets.ssh_host_fingerprint }}
           source: "docker-compose.infra.yml,.env,.github/scripts/deploy-infra.sh"
           target: "~/${{ inputs.install_path }}"
 
@@ -145,8 +151,9 @@ jobs:
         with:
           host: ${{ inputs.host }}
           username: ${{ inputs.username }}
+          port: ${{ inputs.port }}
           key: ${{ secrets.ssh_private_key }}
-          fingerprint: ${{ inputs.ssh_host_fingerprint }}
+          fingerprint: ${{ secrets.ssh_host_fingerprint }}
           script: |
             cd "${{ inputs.install_path }}"
             chmod 700 .github/scripts/deploy-infra.sh
