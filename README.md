@@ -2,7 +2,7 @@
 
 Reusable reverse proxy and TLS infrastructure for application servers. This repository does not deploy itself: an application repository calls the reusable workflow in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) as part of its own deployment.
 
-Each application and environment can call this workflow with its own GitHub Environment secrets and target server. Each target server gets its own Nginx proxy and persistent certificate directory. No central list of applications or destinations is maintained here.
+Each application environment calls this workflow with its own GitHub Environment name, secrets, and target server. The `deployment_environment` input selects the Environment in the caller repository, so deployment secrets remain scoped to that environment. Each target server gets its own Nginx proxy and persistent certificate directory. No central list of applications or destinations is maintained here.
 
 ## What the workflow does
 
@@ -32,6 +32,7 @@ jobs:
       username: ${{ vars.HOST_USER }}
       port: ${{ vars.HOST_PORT }}
       email: ${{ vars.EMAIL }}
+      deployment_environment: Production
       version: latest
       install_path: nginx-infra
       # Optional overrides. Applications must join the selected network.
@@ -52,7 +53,7 @@ jobs:
     # Run the application's existing deploy steps here.
 ```
 
-Configure `HOST`, `HOST_USER`, `HOST_PORT` (use `22` if unset), `EMAIL`, and `SSH_HOST_FINGERPRINT` as repository or organization variables in the calling repository. Configure `SSH_PRIVATE_KEY` as a repository or organization secret. A job that calls a reusable workflow cannot select a GitHub Environment. `SSH_HOST_FINGERPRINT` is the server's SSH host-key fingerprint (not the deploy user's key); obtain it from a trusted server console with `ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` and store the `SHA256:...` field. SCP and SSH verify it before connecting. Set a different environment on the caller's deployment job for each target, each with its own values. The reusable workflow uses the values passed by the caller and does not select GitHub Environments itself.
+Configure `HOST`, `HOST_USER`, `HOST_PORT` (use `22` if unset), `EMAIL`, and `SSH_HOST_FINGERPRINT` as repository or organization variables, or resolve environment-scoped variables in a preceding job and pass them as outputs. Configure `SSH_PRIVATE_KEY` as a secret in the GitHub Environment named by `deployment_environment`; the caller must pass it through the `ssh_private_key` mapping. The call job itself cannot select an environment, so the reusable workflow's `deploy` job selects it. `SSH_HOST_FINGERPRINT` is the server's SSH host-key fingerprint (not the deploy user's key); obtain it from a trusted server console with `ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` and store the `SHA256:...` field. SCP and SSH verify it before connecting. Each target can use a different environment and target server.
 
 The `version` input accepts `latest` (the current `main` branch), a published semantic version tag such as `v1.2.3`, or a full 40-character commit SHA. For a release deployment, pin both the reusable workflow reference and `version` to the same release. For the newest code, use `@main` and `version: latest`.
 

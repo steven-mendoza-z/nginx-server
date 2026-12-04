@@ -35,6 +35,11 @@ on:
         required: false
         default: nginx-proxy-net
         type: string
+      deployment_environment:
+        description: GitHub Environment in the caller repository that holds deployment secrets
+        required: false
+        default: Production
+        type: string
       proxy_container_name:
         description: Docker container name used by the proxy
         required: false
@@ -73,6 +78,8 @@ jobs:
   deploy:
     name: Install or update proxy on ${{ inputs.host }}
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.deployment_environment }}
     steps:
       - name: Resolve infrastructure version and validate inputs
         id: version
